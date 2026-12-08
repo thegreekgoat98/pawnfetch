@@ -1,4 +1,5 @@
-"""Short, widely attributed chess quotes for the home page."""
+"""Chess quotes for the home page: widely attributed lines from players past and present, plus a
+few community jokes credited as proverbs or folklore rather than to a made-up author."""
 
 from __future__ import annotations
 
@@ -44,6 +45,24 @@ QUOTES: tuple[tuple[str, str], ...] = (
         "Magnus Carlsen",
     ),
     ("Chess is a sea in which a gnat may drink and an elephant may bathe.", "Indian proverb"),
+    # The lighter side: well-known one-liners, and community jokes labelled as such.
+    ("No one ever won a game by resigning.", "Savielly Tartakower"),
+    ("The blunders are all there on the board, waiting to be made.", "Savielly Tartakower"),
+    ("It's always better to sacrifice your opponent's men.", "Savielly Tartakower"),
+    ("All rook endings are drawn.", "Savielly Tartakower"),
+    ("Chess is a fairy tale of 1001 blunders.", "Savielly Tartakower"),
+    ("The passed pawn is a criminal, who should be kept under lock and key.", "Aron Nimzowitsch"),
+    ("Even the laziest king flees wildly in the face of a double check.", "Aron Nimzowitsch"),
+    ("Chess is mental torture.", "Garry Kasparov"),
+    ("Without the element of enjoyment, it is not worth trying to excel at anything.", "Magnus Carlsen"),
+    ("Nowadays, when you're not a grandmaster at 14, you can forget about it.", "Viswanathan Anand"),
+    ("Never play f6!", "Ben Finegold"),
+    ("One bad move nullifies forty good ones.", "I. A. Horowitz"),
+    ("Patzer sees a check, patzer gives a check.", "Chess proverb"),
+    ("A knight on the rim is dim.", "Chess proverb"),
+    ("When in doubt, blame the mouse slip.", "Internet chess folklore"),
+    ("Google en passant.", "Internet chess folklore"),
+    ("Just one more game.", "Every chess player, 2 a.m."),
 )
 
 
