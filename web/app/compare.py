@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from web.app.filters import intcomma
+from web.app.platforms import Combined, PlatformProfile, Rating, combine
 from web.app.service import PlayerData
 
 MODES = (("rapid", "Rapid"), ("blitz", "Blitz"), ("bullet", "Bullet"), ("daily", "Daily"))
@@ -102,21 +103,110 @@ def elo_odds(rating: int, opponent: int) -> float:
     return 100 / (1 + 10 ** ((opponent - rating) / 400))
 
 
+# Ratings from these time controls get odds; daily/correspondence games are too different.
+ODDS_LABELS = ("Bullet", "Blitz", "Rapid", "Classical", "Standard")
+CHIPS = {"Bullet": "bullet", "Blitz": "blitz", "Rapid": "rapid", "Classical": "daily", "Standard": "daily", "Daily": "daily", "Correspondence": "daily"}
+PLATFORM_NAMES = {"chess.com": "Chess.com", "lichess": "Lichess", "fide": "FIDE"}
+
+
+@dataclass
+class Side:
+    """One player in a comparison: whichever of their accounts were given and found."""
+
+    ids: dict[str, str]  # platform -> username or FIDE ID
+    profiles: list[PlatformProfile]
+    errors: dict[str, Exception]
+    chesscom: PlayerData | None  # the full chess.com data, for the detailed rows
+
+    def get(self, platform: str) -> PlatformProfile | None:
+        return next((p for p in self.profiles if p.platform == platform), None)
+
+    @property
+    def combined(self) -> Combined | None:
+        return combine(self.profiles)
+
+    @property
+    def name(self) -> str:
+        """The FIDE name if linked (always a real name), else the first account's name."""
+        return (self.get("fide") or self.profiles[0]).name
+
+    @property
+    def title(self) -> str | None:
+        return next((p.title for p in self.profiles if p.title), None)
+
+    @property
+    def avatar(self) -> str | None:
+        return self.chesscom.profile.avatar if self.chesscom else None
+
+    @property
+    def handle(self) -> str:
+        platform, key = next(iter(self.ids.items()))
+        return f"FIDE {key}" if platform == "fide" else f"@{key}"
+
+
+@dataclass
+class PlatformGroup:
+    platform: str  # "chess.com", ...
+    name: str  # "Chess.com", ...
+    sections: list[CompareSection]
+
+
+def _rating_text(rating: Rating | None) -> str:
+    if rating is None:
+        return "—"
+    return f"{rating.value}?" if rating.provisional else str(rating.value)
+
+
+def _ratings_section(platform: str, a: PlatformProfile | None, b: PlatformProfile | None) -> CompareSection:
+    """One row per rating either player has on `platform`. Provisional ratings never win."""
+    ra = {r.label: r for r in a.ratings} if a else {}
+    rb = {r.label: r for r in b.ratings} if b else {}
+    labels = [r.label for r in (a.ratings if a else [])] + [r.label for r in (b.ratings if b else []) if r.label not in ra]
+    rows = []
+    for label in labels:
+        left, right = ra.get(label), rb.get(label)
+        winner = None
+        if left and right and not left.provisional and not right.provisional and left.value != right.value:
+            winner = "left" if left.value > right.value else "right"
+        rows.append(CompareRow(label, _rating_text(left), _rating_text(right), winner))
+    return CompareSection(platform, "Ratings", rows)
+
+
+def build_groups(a: Side, b: Side) -> list[PlatformGroup]:
+    """The numbers, grouped by platform, for every platform either player has."""
+    groups = []
+    for platform, name in PLATFORM_NAMES.items():
+        pa, pb = a.get(platform), b.get(platform)
+        if not (pa or pb):
+            continue
+        if platform == "chess.com" and a.chesscom and b.chesscom:
+            sections = build_sections(a.chesscom, b.chesscom)  # peaks, win rates, games and more
+        else:
+            sections = [_ratings_section(platform, pa, pb)]
+        groups.append(PlatformGroup(platform, name, sections))
+    return groups
+
+
 @dataclass
 class Odds:
-    key: str  # "rapid", ...
-    title: str
-    left: int | None
-    right: int | None
-    left_pct: float | None  # None unless both players have a rating
+    key: str  # colour chip: "rapid", "blitz", ...
+    title: str  # "FIDE Blitz"
+    left: int
+    right: int
+    left_pct: float
 
 
-def odds_rows(a: PlayerData, b: PlayerData) -> list[Odds]:
-    """Ratings and Elo odds for the live time controls either player has played."""
+def odds_rows(a: Side, b: Side) -> list[Odds]:
+    """Elo odds wherever both players have a reliable rating on the same platform and time
+    control. Ratings from different platforms aren't on the same scale, so they're never mixed."""
     rows = []
-    for key, title in MODES[:3]:
-        sa, sb = getattr(a.stats, key), getattr(b.stats, key)
-        ra, rb = sa and sa.rating, sb and sb.rating
-        if ra or rb:
-            rows.append(Odds(key, title, ra, rb, elo_odds(ra, rb) if ra and rb else None))
+    for platform, name in PLATFORM_NAMES.items():
+        pa, pb = a.get(platform), b.get(platform)
+        if not (pa and pb):
+            continue
+        theirs = {r.label: r for r in pb.ratings}
+        for mine in pa.ratings:
+            other = theirs.get(mine.label)
+            if mine.label in ODDS_LABELS and other and not (mine.provisional or other.provisional):
+                rows.append(Odds(CHIPS[mine.label], f"{name} {mine.label}", mine.value, other.value, elo_odds(mine.value, other.value)))
     return rows

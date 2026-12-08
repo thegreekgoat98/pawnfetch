@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}{% if profiles %}{{ profiles[0].name }}: ratings across platforms{% else %}All your ratings{% endif %} — pawnfetch{% endblock %}
+{% block og_title %}{% if combined %}{{ profiles[0].name }}: pawnfetch rating {{ combined.value }}{% else %}{{ super() }}{% endif %}{% endblock %}
+{% block og_description %}{% if combined %}Chess.com, Lichess and FIDE ratings in one place, combined into one pawnfetch rating.{% else %}{{ super() }}{% endif %}{% endblock %}
+{% block og_image %}{% if combined %}og/ratings.png?{{ query }}{% else %}{{ super() }}{% endif %}{% endblock %}
+
+{% block content %}
+{% from "_macros.html" import share_bar %}
+{% set names = {"chess.com": "Chess.com", "lichess": "Lichess", "fide": "FIDE"} %}
+{% set chips = {"chess.com": "bg-[#81b64c]", "lichess": "bg-ink", "fide": "bg-bullet"} %}
+{% set field = "min-w-0 w-full rounded-xl border-2 border-line bg-surface-2 px-3 py-2.5 outline-none placeholder:text-muted focus:border-accent" %}
+<div class="mx-auto w-full max-w-5xl px-5 py-10">
+  {% if not profiles %}
+  <h1 class="text-4xl font-black tracking-tight sm:text-5xl">All your ratings, <span class="inline-block -rotate-1 rounded-xl bg-accent px-3 text-accent-ink">one number</span></h1>
+  <p class="mb-8 mt-3 max-w-2xl text-lg text-muted">Enter any of your Chess.com username, Lichess username and FIDE ID. Even one is enough. We show every rating side by side and combine them into one pawnfetch rating.</p>
+  {% endif %}
+
+  <form action="/ratings" method="get" class="rounded-2xl border-2 border-ink bg-surface p-4 shadow-[5px_5px_0_0_var(--accent)]">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <label class="text-sm font-bold text-muted">Chess.com username
+        <input name="cc" value="{{ form.cc }}" maxlength="25" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. hikaru" class="{{ field }} mt-1 text-base font-normal text-ink">
+      </label>
+      <label class="text-sm font-bold text-muted">Lichess username
+        <input name="li" value="{{ form.li }}" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. DrNykterstein" class="{{ field }} mt-1 text-base font-normal text-ink">
+      </label>
+      <label class="text-sm font-bold text-muted">FIDE ID
+        <input name="fide" value="{{ form.fide }}" maxlength="10" inputmode="numeric" autocomplete="off" placeholder="e.g. 1503014" class="{{ field }} mt-1 text-base font-normal text-ink">
+      </label>
+    </div>
+    <button type="submit" class="mt-4 w-full rounded-xl bg-accent px-6 py-3 text-lg font-bold text-accent-ink transition hover:-translate-y-0.5 sm:w-auto">Look up ratings</button>
+    {% if error %}<p role="alert" class="mt-3 font-semibold text-blitz">{{ error }}</p>{% endif %}
+  </form>
+
+  {% if profiles or errors %}
+  {% if combined %}
+  <section aria-labelledby="combined-heading" class="mt-10 grid grid-cols-1 gap-6 rounded-3xl border-2 border-ink bg-surface p-6 shadow-[8px_8px_0_0_var(--accent)] sm:p-8 md:grid-cols-[auto_1fr] md:items-center">
+    <div>
+      <h2 id="combined-heading" class="text-sm font-black uppercase tracking-wide text-muted">pawnfetch rating</h2>
+      <p class="text-7xl font-black tabular-nums text-accent sm:text-8xl">{{ combined.value }}</p>
+    </div>
+    <div>
+      <p class="font-bold">{{ profiles[0].name }}</p>
+      <p class="mt-1 text-sm text-muted">
+        The average of each platform's best rapid, blitz, classical or standard rating:
+        {% for platform, r in combined.parts %}{{ names[platform] }} {{ r.label|lower }} {{ r.value }}{{ ", " if not loop.last }}{% endfor %}.
+        Bullet, daily and provisional ratings don't count. Platforms rate differently (Lichess usually runs higher), so treat it as a rough guide.
+      </p>
+    </div>
+  </section>
+  {{ share_bar("/og/ratings.png?" ~ query, "pawnfetch-rating.png") }}
+  {% endif %}
+
+  <div class="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3">
+    {% for p in profiles %}
+    {% set best = p.best %}
+    <article class="flex flex-col rounded-2xl border-2 border-ink bg-surface p-5">
+      <p class="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-muted">
+        <span class="size-3 rounded-sm {{ chips[p.platform] }}" aria-hidden="true"></span>{{ names[p.platform] }}
+      </p>
+      <p class="mt-2 truncate text-xl font-black">
+        {% if p.title %}<span class="mr-1.5 rounded-lg bg-rapid px-2 py-0.5 text-sm font-black text-[#1b1530]">{{ p.title }}</span>{% endif %}{{ p.name }}
+      </p>
+      <p class="truncate text-sm text-muted">{{ ("ID " ~ p.key) if p.platform == "fide" else "@" ~ p.key }}{% for d in p.details %} · {{ d }}{% endfor %}</p>
+      {% if p.ratings %}
+      <dl class="mt-4 divide-y divide-line">
+        {% for r in p.ratings %}
+        <div class="flex items-baseline justify-between py-2">
+          <dt class="text-sm font-bold text-muted">{{ r.label }}{% if r.games %} <span class="font-normal">· {{ r.games|intcomma }} games</span>{% endif %}</dt>
+          <dd class="text-xl font-black tabular-nums {{ 'rounded-lg bg-accent px-2 text-accent-ink' if best and r is sameas best }}">{{ r.value }}{% if r.provisional %}<span class="text-muted" title="Provisional: too few games">?</span>{% endif %}</dd>
+        </div>
+        {% endfor %}
+      </dl>
+      {% else %}
+      <p class="mt-4 text-muted">No ratings yet.</p>
+      {% endif %}
+      <div class="mt-auto flex flex-wrap gap-3 pt-4 text-sm font-bold">
+        {% if p.platform == "chess.com" %}<a href="/player/{{ p.key|urlencode }}" class="text-accent hover:underline">Full profile & openings</a>{% endif %}
+        {% if p.url.startswith("https://") %}<a href="{{ p.url }}" rel="noopener" class="text-muted hover:text-ink">On {{ names[p.platform] }} ↗</a>{% endif %}
+      </div>
+    </article>
+    {% endfor %}
+    {% for platform, message in errors.items() %}
+    <article class="rounded-2xl border-2 border-line bg-surface p-5">
+      <p class="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-muted">
+        <span class="size-3 rounded-sm {{ chips[platform] }}" aria-hidden="true"></span>{{ names[platform] }}
+      </p>
+      <p class="mt-3 text-muted">{{ message }}</p>
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

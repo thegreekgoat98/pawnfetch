@@ -45,8 +45,8 @@
       </div>
 
       <div class="flex flex-wrap gap-2 self-start sm:flex-col sm:self-center">
-        <a href="/roast/{{ profile.username|lower|urlencode }}" class="rounded-xl border-2 border-ink bg-accent px-4 py-2 text-center text-sm font-bold text-accent-ink transition hover:-translate-y-0.5">
-          Roast this player
+        <a href="/ratings?cc={{ profile.username|lower|urlencode }}" class="rounded-xl border-2 border-ink bg-accent px-4 py-2 text-center text-sm font-bold text-accent-ink transition hover:-translate-y-0.5">
+          + Lichess & FIDE ratings
         </a>
         {% if profile.url and profile.url.startswith("https://") %}
         <a href="{{ profile.url }}" rel="noopener" class="rounded-xl border-2 border-ink px-4 py-2 text-center text-sm font-bold hover:bg-accent hover:text-accent-ink">

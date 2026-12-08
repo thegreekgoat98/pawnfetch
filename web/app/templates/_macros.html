@@ -52,23 +52,6 @@
 </article>
 {% endmacro %}
 
-{% macro player_side(profile) %}
-<a href="/player/{{ profile.username|urlencode }}" class="flex items-center gap-4 rounded-2xl border-2 border-ink bg-surface p-4 hover:border-accent">
-  {% if profile.avatar and profile.avatar.startswith("https://") %}
-  <img src="{{ profile.avatar }}" alt="" width="64" height="64" referrerpolicy="no-referrer"
-       class="size-16 shrink-0 rounded-xl border-2 border-ink bg-surface-2 object-cover">
-  {% else %}
-  <div class="checker size-16 shrink-0 rounded-xl border-2 border-ink" aria-hidden="true"></div>
-  {% endif %}
-  <div class="min-w-0">
-    <p class="truncate text-lg font-black">
-      {% if profile.title %}<span class="mr-1.5 rounded bg-rapid px-1.5 text-xs font-black text-[#1b1530]">{{ profile.title }}</span>{% endif %}{{ profile.name or profile.username }}
-    </p>
-    <p class="truncate text-sm text-muted">@{{ profile.username }}</p>
-  </div>
-</a>
-{% endmacro %}
-
 {% macro pill(text, classes="") %}
 <span class="rounded-full border-2 border-line px-2.5 py-0.5 text-xs font-bold {{ classes }}">{{ text }}</span>
 {% endmacro %}

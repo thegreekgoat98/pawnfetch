@@ -1,5 +1,6 @@
 import copy
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -9,9 +10,18 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
 from pawnfetch.chesscom.client import PlayerNotFoundError
-from pawnfetch.chesscom.models import PlayerProfile, PlayerStats
-from web.app.compare import build_sections, elo_odds, odds_rows, tally
+from pawnfetch.chesscom.models import Game, GamePlayer, PlayerProfile, PlayerStats
+from web.app.compare import (
+    Side,
+    build_groups,
+    build_sections,
+    elo_odds,
+    odds_rows,
+    tally,
+)
 from web.app.main import create_app
+from web.app.platforms import PlatformProfile, Rating
+from web.app.rivals import head_to_head, index_meetings
 from web.app.service import PlayerData
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -77,13 +87,51 @@ def test_elo_odds():
     assert round(elo_odds(1500, 1900), 1) == 9.1
 
 
-def test_odds_rows_skip_modes_neither_plays_and_need_both_ratings():
-    a = make_player("alpha", blitz=3000)
-    b = make_player("bravo", blitz=3200, drop=("chess_bullet",))
-    rows = {o.key: o for o in odds_rows(a, b)}
-    assert round(rows["blitz"].left_pct) == 24
-    assert rows["bullet"].right is None and rows["bullet"].left_pct is None
-    assert "daily" not in rows  # only the live time controls
+def side(*profiles):
+    return Side({p.platform: p.key for p in profiles}, list(profiles), {}, None)
+
+
+def test_odds_only_compare_the_same_platform_and_time_control():
+    a = side(
+        PlatformProfile("chess.com", "a", "A", "", [Rating("Blitz", 3000), Rating("Bullet", 3100), Rating("Daily", 2000)]),
+        PlatformProfile("fide", "1", "A", "", [Rating("Blitz", 2500)]),
+    )
+    b = side(
+        PlatformProfile("chess.com", "b", "B", "", [Rating("Blitz", 3200), Rating("Daily", 2100)]),
+        PlatformProfile("lichess", "b", "B", "", [Rating("Blitz", 2900)]),
+    )
+    rows = odds_rows(a, b)
+    assert [(o.title, o.left, o.right) for o in rows] == [("Chess.com Blitz", 3000, 3200)]  # no daily, no cross-platform
+    assert round(rows[0].left_pct) == 24
+
+
+def test_provisional_ratings_get_no_odds_and_never_win():
+    a = side(PlatformProfile("lichess", "a", "A", "", [Rating("Blitz", 2500, provisional=True)]))
+    b = side(PlatformProfile("lichess", "b", "B", "", [Rating("Blitz", 2000), Rating("Rapid", 1900)]))
+    assert odds_rows(a, b) == []
+    (group,) = build_groups(a, b)
+    rows = {r.label: r for r in group.sections[0].rows}
+    assert (rows["Blitz"].left, rows["Blitz"].winner) == ("2500?", None)
+    assert (rows["Rapid"].left, rows["Rapid"].right) == ("—", "1900")
+
+
+def test_head_to_head_counts_games_against_one_opponent():
+    def game(i, mine, theirs, opponent, white=True):
+        me, opp = GamePlayer("Me", 1500, mine), GamePlayer(opponent, 1500, theirs)
+        return Game(f"https://www.chess.com/game/live/{i}", me if white else opp, opp if white else me,
+                    end_time=datetime(2026, 9, i, tzinfo=timezone.utc))
+
+    games = [
+        game(1, "win", "resigned", "Rival"),
+        game(2, "agreed", "agreed", "rival"),
+        game(3, "resigned", "win", "someone"),
+        game(4, "checkmated", "win", "RIVAL", white=False),
+    ]
+    meetings = index_meetings("me", games)
+    record = head_to_head(meetings["rival"])
+    assert (record.wins, record.draws, record.losses) == (1, 1, 1)
+    assert record.recent[0].url.endswith("/4")  # newest first
+    assert "someone" in meetings
 
 
 class FakeService:

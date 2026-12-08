@@ -24,10 +24,16 @@ from pawnfetch.chesscom.models import (
 from web.app import cards
 from web.app.main import create_app
 from web.app.openings import summarize
+from web.app.platforms import (
+    PlatformError,
+    parse_fide,
+    parse_fide_top,
+    parse_lichess,
+    parse_lichess_top,
+)
 from web.app.puzzles import PuzzleBank, build, read_rows
 from web.app.quotes import QUOTES
 from web.app.rivals import head_to_head, index_meetings
-from web.app.roast import Roast
 from web.app.service import PlayerData, ServiceBusyError
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -40,7 +46,21 @@ def fixture(name: str) -> dict:
 class FakeService:
     def __init__(self):
         self.error: Exception | None = None
-        self.roast = None
+        self.platform_errors: dict[str, Exception] = {}
+
+    def get_top(self, platform: str, key: str):
+        if platform in self.platform_errors:
+            raise self.platform_errors[platform]
+        if platform == "fide":
+            return parse_fide_top((FIXTURES / "fide_top.html").read_text(encoding="utf-8"))
+        return parse_lichess_top(key, fixture("lichess_top.json"))
+
+    def get_platform(self, platform: str, key: str):
+        if platform in self.platform_errors:
+            raise self.platform_errors[platform]
+        if platform == "fide":
+            return parse_fide(key, (FIXTURES / "fide_profile.html").read_text(encoding="utf-8-sig"))
+        return parse_lichess(fixture("lichess_user.json"))
 
     def get_player(self, username: str) -> PlayerData:
         if self.error:
@@ -67,11 +87,6 @@ class FakeService:
         games = [Game.from_api(g) for g in fixture("games_month.json")["games"]]
         return summarize(username, games, min_games=2)
 
-    def get_roast(self, username: str):
-        if self.error:
-            raise self.error
-        return self.roast
-
     def get_head_to_head(self, username: str, opponent: str):
         if self.error:
             raise self.error
@@ -80,17 +95,6 @@ class FakeService:
 
     def close(self) -> None:
         pass
-
-
-ROAST = Roast(
-    persona="Caffeinated Bullet Goblin",
-    lines=["90% of games are bullet. Thinking is clearly optional.", "Won 12 in a row once. Peak arrogance unlocked."],
-    games=300,
-    win_pct=52.0,
-    main_mode="Bullet",
-    first=None,
-    last=None,
-)
 
 
 service = FakeService()
@@ -109,7 +113,7 @@ def _puzzle_db(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def _reset_service(monkeypatch):
     service.error = None
-    service.roast = ROAST
+    service.platform_errors = {}
 
     def offline(*args, **kwargs):  # share images must not fetch real avatars in tests
         raise httpx.ConnectError("offline")
@@ -309,7 +313,7 @@ def test_hidden_boards_are_not_routes():
         ("/player/hikaru", "/"),
         ("/compare", "/compare"),
         ("/vs/hikaru/fabianocaruana", "/compare"),
-        ("/roast/hikaru", "/"),
+        ("/ratings", "/ratings"),
         ("/leaderboards/blitz", "/leaderboards"),
         ("/puzzles/00008", "/puzzles"),
         ("/streamers", "/streamers"),
@@ -317,7 +321,7 @@ def test_hidden_boards_are_not_routes():
 )
 def test_header_nav_on_every_page_marks_current_section(path, active):
     text = client.get(path).text
-    for href in ("/", "/compare", "/leaderboards", "/puzzles", "/streamers"):
+    for href in ("/", "/ratings", "/compare", "/leaderboards", "/puzzles", "/streamers"):
         marked = f'href="{href}" aria-current="page"' in text
         assert marked == (href == active), href
     assert 'aria-label="Main"' in text
@@ -331,7 +335,7 @@ def test_header_nav_is_on_error_pages():
 
 def test_home_links_to_every_live_feature():
     text = client.get("/").text
-    for href in ("/compare", "/leaderboards", "/puzzles", "/streamers"):
+    for href in ("/ratings", "/compare", "/leaderboards", "/puzzles", "/streamers"):
         assert f'href="{href}" class="after:absolute' in text, href
 
 
@@ -462,46 +466,16 @@ def test_board_assets_and_licences_are_served():
 PNG_MAGIC = b"\x89PNG"
 
 
-def test_roast_page_defers_the_card_and_sets_the_preview_image():
-    text = client.get("/roast/hikaru").text
-    assert 'hx-get="/roast/hikaru/card"' in text
-    assert 'property="og:image" content="http://testserver/og/roast/hikaru.png"' in text
+def test_old_roast_links_go_to_the_profile():
+    for path in ("/roast/Hikaru", "/roast?u=Hikaru"):
+        response = client.get(path, follow_redirects=False)
+        assert (response.status_code, response.headers["location"]) == (301, "/player/hikaru")
+    assert client.get("/roast?u=<b>", follow_redirects=False).headers["location"] == "/"
 
 
-def test_roast_form_and_case_redirect():
-    assert client.get("/roast", params={"u": " Hikaru "}, follow_redirects=False).headers["location"] == "/roast/hikaru"
-    assert client.get("/roast", params={"u": "<b>"}, follow_redirects=False).headers["location"] == "/"
-    response = client.get("/roast/Hikaru", follow_redirects=False)
-    assert (response.status_code, response.headers["location"]) == (308, "/roast/hikaru")
-
-
-def test_roast_card_fragment_shows_persona_lines_and_share_bar():
-    text = client.get("/roast/hikaru/card").text
-    assert "Caffeinated Bullet Goblin" in text
-    assert "Peak arrogance unlocked." in text
-    assert 'data-image="/og/roast/hikaru.png"' in text
-
-
-def test_roast_card_without_enough_games():
-    service.roast = None
-    assert "Not enough games to roast" in client.get("/roast/hikaru/card").text
-
-
-def test_roast_card_retries_while_busy():
-    service.error = ServiceBusyError()
-    assert 'hx-get="/roast/hikaru/card?attempt=2"' in client.get("/roast/hikaru/card").text
-
-
-def test_roast_image_is_a_cached_png():
-    response = client.get("/og/roast/hikaru.png")
-    assert response.headers["content-type"] == "image/png"
-    assert response.content.startswith(PNG_MAGIC)
-    assert response.headers["cache-control"] == "public, max-age=1800"
-
-
-def test_roast_image_falls_back_to_the_generic_card_when_busy():
-    service.error = ServiceBusyError()
-    response = client.get("/og/roast/somebody.png")
+def test_share_image_falls_back_to_the_generic_card_when_chess_com_fails():
+    service.error = ChessComConnectionError("offline")
+    response = client.get("/og/vs/somebody/someone.png")
     assert response.content.startswith(PNG_MAGIC)
     assert response.headers["cache-control"] == "public, max-age=60"
 
@@ -530,3 +504,111 @@ def test_head_to_head_fragment():
 def test_vs_image_is_a_png():
     response = client.get("/og/vs/hikaru/fabianocaruana.png")
     assert response.content.startswith(PNG_MAGIC)
+
+
+def test_ratings_form_page():
+    response = client.get("/ratings")
+    assert response.status_code == 200
+    assert 'name="fide"' in response.text
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [({"cc": "x"}, "Chess.com usernames"), ({"fide": "abc"}, "FIDE ID is a number"), ({"cc": " ", "li": ""}, "at least one")],
+)
+def test_ratings_rejects_bad_input(params, message):
+    response = client.get("/ratings", params=params)
+    assert response.status_code == 422
+    assert message in response.text
+
+
+def test_ratings_url_is_canonical():
+    response = client.get("/ratings", params={"fide": "1503014", "cc": " Hikaru ", "li": ""}, follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (308, "/ratings?cc=hikaru&fide=1503014")
+
+
+def test_ratings_page_combines_platforms():
+    text = client.get("/ratings", params={"cc": "hikaru", "li": "drnykterstein", "fide": "1503014"}).text
+    assert "pawnfetch rating" in text
+    assert "Magnus Carlsen" in text and "DrNykterstein" in text
+    # chess.com fixture best (blitz 3443) and FIDE blitz 2867; Lichess has no reliable rating
+    assert ">3155<" in text
+    assert 'data-image="/og/ratings.png?cc=hikaru&amp;li=drnykterstein&amp;fide=1503014"' in text
+
+
+def test_one_failing_platform_does_not_break_the_page():
+    service.platform_errors = {"lichess": PlatformError("Couldn't reach Lichess.")}
+    response = client.get("/ratings", params={"li": "drnykterstein", "fide": "1503014"})
+    assert response.status_code == 200
+    assert "Couldn&#39;t reach Lichess." in response.text
+    assert "Magnus Carlsen" in response.text
+
+
+def test_ratings_share_image():
+    response = client.get("/og/ratings.png", params={"fide": "1503014"})
+    assert response.content.startswith(PNG_MAGIC)
+    assert response.headers["cache-control"] == "public, max-age=1800"
+
+
+def test_compare_with_lichess_and_fide_uses_a_query_url():
+    response = client.get("/compare", params={"a_fide": "1503014", "b_cc": "Hikaru", "b_li": ""}, follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (303, "/vs?a_fide=1503014&b_cc=hikaru")
+
+
+def test_chess_com_only_comparisons_keep_the_short_url():
+    assert client.get("/compare", params={"a": "Alpha", "b": "bravo"}, follow_redirects=False).headers["location"] == "/vs/alpha/bravo"
+    response = client.get("/vs", params={"a_cc": "alpha", "b_cc": "bravo"}, follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (308, "/vs/alpha/bravo")
+
+
+def test_mixed_comparison_page():
+    text = client.get("/vs", params={"a_cc": "hikaru", "a_fide": "1503014", "b_li": "drnykterstein", "b_fide": "1503014"}).text
+    assert "FIDE Blitz" in text  # both have FIDE, so FIDE odds are shown
+    assert "Chess.com Blitz" not in text  # only one of them has Chess.com: no odds
+    assert "Lichess" in text and "Magnus Carlsen" in text
+    assert 'id="h2h"' not in text  # head-to-head needs Chess.com on both sides
+    assert 'data-image="/og/vs.png?a_cc=hikaru&amp;a_fide=1503014&amp;b_li=drnykterstein&amp;b_fide=1503014"' in text
+
+
+def test_comparison_without_a_shared_platform_explains_the_missing_odds():
+    text = client.get("/vs", params={"a_cc": "hikaru", "b_li": "drnykterstein"}).text
+    assert "no fair odds" in text
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [({"a_cc": "alpha"}, "for each player"), ({"a_fide": "1503014", "b_cc": "x"}, "Chess.com usernames"), ({"a_li": "same", "b_li": "Same"}, "two different")],
+)
+def test_compare_form_errors(params, message):
+    response = client.get("/compare", params=params)
+    assert response.status_code == 422
+    assert message in response.text
+
+
+def test_mixed_comparison_share_image():
+    response = client.get("/og/vs.png", params={"a_fide": "1503014", "b_cc": "hikaru"})
+    assert response.content.startswith(PNG_MAGIC)
+
+
+def test_lichess_and_fide_leaderboards():
+    lichess = client.get("/leaderboards/lichess/blitz").text
+    assert "Dr_Tiger" in lichess and 'href="/ratings?li=dr_tiger"' in lichess
+    assert 'href="/leaderboards/lichess/chess960"' in lichess
+    fide = client.get("/leaderboards/fide/open").text
+    assert "Magnus Carlsen" in fide and "NOR · born 1990" in fide
+    assert 'href="/leaderboards/fide/women"' in fide
+
+
+def test_platform_leaderboard_urls():
+    assert client.get("/leaderboards/lichess", follow_redirects=False).headers["location"] == "/leaderboards/lichess/blitz"
+    assert client.get("/leaderboards/fide", follow_redirects=False).headers["location"] == "/leaderboards/fide/open"
+    assert client.get("/leaderboards/fide/juniors").status_code == 404
+    assert client.get("/leaderboards/chess.com/blitz").status_code == 404
+
+
+def test_platform_leaderboard_error_page():
+    service.platform_errors = {"fide": PlatformError("Couldn't reach FIDE.")}
+    response = client.get("/leaderboards/fide/open")
+    assert response.status_code == 502
+    assert "Couldn&#39;t reach FIDE." in response.text
+

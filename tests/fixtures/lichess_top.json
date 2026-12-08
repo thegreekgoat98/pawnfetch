@@ -1,0 +1,61 @@
+{
+ "users": [
+  {
+   "id": "knightcheckshadow",
+   "username": "KnightCheckShadow",
+   "perfs": {
+    "blitz": {
+     "rating": 3015,
+     "progress": 42
+    }
+   },
+   "online": true
+  },
+  {
+   "id": "asdert9",
+   "username": "asdert9",
+   "perfs": {
+    "blitz": {
+     "rating": 3013,
+     "progress": 14
+    }
+   },
+   "online": true
+  },
+  {
+   "id": "chxrnish",
+   "username": "chxrnish",
+   "perfs": {
+    "blitz": {
+     "rating": 2975,
+     "progress": 30
+    }
+   },
+   "title": "FM"
+  },
+  {
+   "id": "dr_tiger",
+   "username": "Dr_Tiger",
+   "perfs": {
+    "blitz": {
+     "rating": 2938,
+     "progress": 9
+    }
+   },
+   "title": "GM",
+   "patron": true,
+   "patronColor": 1
+  },
+  {
+   "id": "tuzakli_egitim",
+   "username": "Tuzakli_Egitim",
+   "perfs": {
+    "blitz": {
+     "rating": 2931,
+     "progress": -24
+    }
+   },
+   "title": "FM"
+  }
+ ]
+}

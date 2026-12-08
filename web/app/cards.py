@@ -14,9 +14,6 @@ from urllib.parse import urlparse
 import httpx
 from PIL import Image, ImageDraw, ImageFont
 
-from pawnfetch.chesscom.models import PlayerProfile
-from web.app.roast import Roast
-
 WIDTH, HEIGHT = 1200, 630
 FONT_PATH = Path(__file__).parent / "fonts" / "Inter.ttf"
 AVATAR_HOSTS = {"images.chesscomfiles.com"}
@@ -32,7 +29,6 @@ ACCENT = "#a78bfa"
 ACCENT_INK = "#17102b"
 DARK_TEXT = "#1b1530"
 MODE_COLORS = {"rapid": "#f5b83d", "blitz": "#ff7a59", "bullet": "#38bdf8", "daily": "#4ade80"}
-BULLETS = list(MODE_COLORS.values())
 
 
 @lru_cache(maxsize=32)
@@ -66,21 +62,6 @@ def _fit(draw: ImageDraw.ImageDraw, text: str, max_width: int, size: int, weight
     return text, f
 
 
-def _wrap(draw: ImageDraw.ImageDraw, text: str, f: ImageFont.FreeTypeFont, max_width: int) -> list[str]:
-    rows: list[str] = []
-    row = ""
-    for word in text.split():
-        candidate = f"{row} {word}".strip()
-        if row and draw.textlength(candidate, font=f) > max_width:
-            rows.append(row)
-            row = word
-        else:
-            row = candidate
-    if row:
-        rows.append(row)
-    return rows
-
-
 def _pill(draw: ImageDraw.ImageDraw, xy: tuple[int, int], text: str, fill: str, color: str, size: int = 22, anchor_right: bool = False) -> int:
     f = font(size, 900)
     width = int(draw.textlength(text, font=f)) + size
@@ -92,10 +73,10 @@ def _pill(draw: ImageDraw.ImageDraw, xy: tuple[int, int], text: str, fill: str, 
     return x + width
 
 
-def _avatar(profile: PlayerProfile, size: int) -> Image.Image:
+def _avatar(url: str | None, name: str, size: int) -> Image.Image:
     """The chess.com avatar as a rounded square; the first letter of the name if unavailable."""
     picture = None
-    url = profile.avatar or ""
+    url = url or ""
     if url.startswith("https://") and urlparse(url).hostname in AVATAR_HOSTS:
         try:
             response = httpx.get(url, timeout=AVATAR_TIMEOUT, follow_redirects=False)
@@ -109,7 +90,7 @@ def _avatar(profile: PlayerProfile, size: int) -> Image.Image:
             picture = None
     if picture is None:
         picture = Image.new("RGB", (size, size), ACCENT)
-        letter = (profile.name or profile.username or "?")[0].upper()
+        letter = (name or "?")[0].upper()
         ImageDraw.Draw(picture).text((size / 2, size / 2), letter, font=font(size // 2, 900), fill=ACCENT_INK, anchor="mm")
     mask = Image.new("L", (size, size), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, size - 1, size - 1), size // 5, fill=255)
@@ -125,85 +106,90 @@ def _brand(draw: ImageDraw.ImageDraw, x: int, y: int, anchor: str = "rs") -> Non
     draw.text((x, y), "pawnfetch.com", font=font(26, 800), fill=ACCENT, anchor=anchor)
 
 
-def _name(profile: PlayerProfile) -> str:
-    return profile.name or profile.username
-
-
-def roast_card(profile: PlayerProfile, roast: Roast) -> bytes:
-    image, draw = _canvas(ACCENT)
-    avatar = _avatar(profile, 112)
-    image.paste(avatar, (84, 84), avatar)
-
-    x = 230
-    _pill(draw, (WIDTH - 88, 92), "ROASTED", ACCENT, ACCENT_INK, 22, anchor_right=True)
-    if profile.title:
-        x = _pill(draw, (x, 96), profile.title, MODE_COLORS["rapid"], DARK_TEXT, 24) + 12
-    name, name_font = _fit(draw, _name(profile), WIDTH - 300 - x, 46, 900, 28)
-    draw.text((x, 120), name, font=name_font, fill=INK, anchor="lm")
-    draw.text((230, 170), f"@{profile.username}", font=font(26, 500), fill=MUTED, anchor="lm")
-
-    persona, persona_font = _fit(draw, roast.persona, WIDTH - 176, 56, 900, 32)
-    draw.text((88, 262), persona, font=persona_font, fill=ACCENT, anchor="ls")
-
-    line_font = font(27, 600)
-    y, bottom = 312, 500
-    for i, line in enumerate(roast.lines):
-        rows = _wrap(draw, line, line_font, WIDTH - 220)
-        if y + len(rows) * 38 > bottom:
-            break
-        draw.rounded_rectangle((90, y + 8, 106, y + 24), 4, fill=BULLETS[i % len(BULLETS)])
-        for row in rows:
-            draw.text((126, y), row, font=line_font, fill=INK)
-            y += 38
-        y += 10
-
-    draw.line((88, 516, WIDTH - 88, 516), fill=LINE, width=2)
-    facts = f"{roast.games} games · {roast.win_pct:.0f}% won · mostly {roast.main_mode.lower()}"
-    draw.text((88, 560), facts, font=font(24, 600), fill=MUTED, anchor="ls")
-    _brand(draw, WIDTH - 88, 560)
-    return _png(image)
-
-
-def vs_card(left: PlayerProfile, right: PlayerProfile, rows: list[tuple[str, int | None, int | None, float | None]]) -> bytes:
-    """`rows`: (mode key, left rating, right rating, left's Elo odds) for each time control."""
+def vs_card(left, right, odds: list) -> bytes:
+    """Two players (compare.Side) with their pawnfetch ratings and up to three Elo-odds rows."""
     image, draw = _canvas(MODE_COLORS["bullet"])
     draw.text((WIDTH / 2, 92), "TALE OF THE TAPE", font=font(26, 900), fill=ACCENT, anchor="mm")
 
-    for profile, cx in ((left, 300), (right, WIDTH - 300)):
-        avatar = _avatar(profile, 104)
+    for side, cx in ((left, 300), (right, WIDTH - 300)):
+        avatar = _avatar(side.avatar, side.name, 104)
         image.paste(avatar, (cx - 56, 118), avatar)
-        name, name_font = _fit(draw, _name(profile), 380, 34, 900, 22)
-        draw.text((cx, 268), name, font=name_font, fill=INK, anchor="mm")
-        draw.text((cx, 302), f"@{profile.username}", font=font(22, 500), fill=MUTED, anchor="mm")
+        name, name_font = _fit(draw, side.name, 380, 34, 900, 22)
+        draw.text((cx, 262), name, font=name_font, fill=INK, anchor="mm")
+        combined = side.combined
+        line = f"{side.handle}  ·  pawnfetch {combined.value}" if combined else side.handle
+        line, line_font = _fit(draw, line, 400, 22, 600, 16)
+        draw.text((cx, 298), line, font=line_font, fill=MUTED, anchor="mm")
 
     draw.ellipse((WIDTH / 2 - 48, 126, WIDTH / 2 + 48, 222), fill=ACCENT, outline=INK, width=4)
     draw.text((WIDTH / 2, 174), "VS", font=font(38, 900), fill=ACCENT_INK, anchor="mm")
 
     y = 340
-    for key, a, b, odds in rows[:3]:
-        color = MODE_COLORS.get(key, ACCENT)
-        draw.rounded_rectangle((WIDTH / 2 - 90, y, WIDTH / 2 + 90, y + 50), 12, fill=color)
-        draw.text((WIDTH / 2, y + 25), key.upper(), font=font(22, 900), fill=DARK_TEXT, anchor="mm")
-        for value, cx, wins in ((a, 300, a and b and a > b), (b, WIDTH - 300, a and b and b > a)):
-            text = str(value) if value else "—"
+    for row in odds[:3]:
+        draw.rounded_rectangle((WIDTH / 2 - 120, y, WIDTH / 2 + 120, y + 50), 12, fill=MODE_COLORS.get(row.key, ACCENT))
+        label, label_font = _fit(draw, row.title.upper(), 220, 20, 900, 14)
+        draw.text((WIDTH / 2, y + 25), label, font=label_font, fill=DARK_TEXT, anchor="mm")
+        for value, cx, wins in ((row.left, 300, row.left > row.right), (row.right, WIDTH - 300, row.right > row.left)):
+            text = str(value)
             if wins:
                 width = draw.textlength(text, font=font(38, 900)) + 28
                 draw.rounded_rectangle((cx - width / 2, y + 2, cx + width / 2, y + 48), 12, fill=ACCENT)
             draw.text((cx, y + 25), text, font=font(38, 900), fill=ACCENT_INK if wins else INK, anchor="mm")
-        if odds is not None:
-            draw.text((WIDTH / 2 - 110, y + 25), f"{odds:.0f}%", font=font(20, 700), fill=MUTED, anchor="rm")
-            draw.text((WIDTH / 2 + 110, y + 25), f"{100 - odds:.0f}%", font=font(20, 700), fill=MUTED, anchor="lm")
+        draw.text((WIDTH / 2 - 136, y + 25), f"{row.left_pct:.0f}%", font=font(20, 700), fill=MUTED, anchor="rm")
+        draw.text((WIDTH / 2 + 136, y + 25), f"{100 - row.left_pct:.0f}%", font=font(20, 700), fill=MUTED, anchor="lm")
         y += 60
+    if not odds:
+        draw.text((WIDTH / 2, 420), "No shared platform to compare ratings on", font=font(24, 600), fill=MUTED, anchor="mm")
 
     draw.line((88, 530, WIDTH - 88, 530), fill=LINE, width=2)
-    draw.text((88, 572), "Elo odds per time control", font=font(20, 600), fill=MUTED, anchor="ls")
+    draw.text((88, 572), "Elo odds on the same platform and time control", font=font(20, 600), fill=MUTED, anchor="ls")
     _brand(draw, WIDTH - 88, 572)
+    return _png(image)
+
+
+PLATFORM_NAMES = {"chess.com": "Chess.com", "lichess": "Lichess", "fide": "FIDE"}
+PLATFORM_COLORS = {"chess.com": "#81b64c", "lichess": "#f4f1ea", "fide": "#38bdf8"}
+
+
+def ratings_card(profiles: list, combined) -> bytes:
+    """The combined pawnfetch rating and each platform's best rating."""
+    image, draw = _canvas(ACCENT)
+    lead = next((p for p in profiles if p.platform == "fide"), profiles[0])
+    x = 88
+    if lead.title:
+        x = _pill(draw, (x, 92), lead.title, MODE_COLORS["rapid"], DARK_TEXT, 24) + 14
+    name, name_font = _fit(draw, lead.name, WIDTH - 176 - (x - 88), 46, 900, 28)
+    draw.text((x, 116), name, font=name_font, fill=INK, anchor="lm")
+
+    draw.text((88, 196), "PAWNFETCH RATING", font=font(24, 900), fill=MUTED, anchor="ls")
+    draw.text((84, 330), str(combined.value), font=font(150, 900), fill=ACCENT, anchor="ls")
+    draw.text(
+        (92, 372),
+        f"Average of {len(combined.parts)} platform{'s' if len(combined.parts) != 1 else ''}",
+        font=font(24, 600),
+        fill=MUTED,
+        anchor="ls",
+    )
+
+    y = 160
+    for platform, rating in combined.parts:
+        left = WIDTH - 470
+        draw.rounded_rectangle((left, y, WIDTH - 88, y + 92), 18, fill=SURFACE_2, outline=LINE, width=2)
+        draw.rounded_rectangle((left + 22, y + 34, left + 46, y + 58), 6, fill=PLATFORM_COLORS[platform])
+        draw.text((left + 64, y + 34), PLATFORM_NAMES[platform], font=font(26, 800), fill=INK, anchor="ls")
+        draw.text((left + 64, y + 66), rating.label, font=font(22, 600), fill=MUTED, anchor="ls")
+        draw.text((WIDTH - 112, y + 46), str(rating.value), font=font(44, 900), fill=INK, anchor="rm")
+        y += 108
+
+    draw.line((88, 516, WIDTH - 88, 516), fill=LINE, width=2)
+    draw.text((88, 560), "Chess.com · Lichess · FIDE in one place", font=font(24, 600), fill=MUTED, anchor="ls")
+    _brand(draw, WIDTH - 88, 560)
     return _png(image)
 
 
 def default_card() -> bytes:
     image, draw = _canvas(ACCENT)
     draw.text((WIDTH / 2, 250), "pawnfetch", font=font(110, 900), fill=INK, anchor="mm")
-    draw.text((WIDTH / 2, 350), "chess.com stats, roasts and rivalries", font=font(40, 700), fill=ACCENT, anchor="mm")
+    draw.text((WIDTH / 2, 350), "Chess.com, Lichess & FIDE in one place", font=font(40, 700), fill=ACCENT, anchor="mm")
     draw.text((WIDTH / 2, 460), "pawnfetch.com", font=font(30, 800), fill=MUTED, anchor="mm")
     return _png(image)
