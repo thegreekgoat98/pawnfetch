@@ -13,11 +13,12 @@ from dataclasses import dataclass, field
 import httpx
 
 from pawnfetch.chesscom.client import USER_AGENT
-from pawnfetch.chesscom.models import PlayerProfile, PlayerStats
+from pawnfetch.chesscom.models import PlayerProfile, PlayerStats, Streamer
 from web.app.leaderboards import Entry
 
 LICHESS_URL = "https://lichess.org/api/user/{name}"
 LICHESS_TOP_URL = "https://lichess.org/api/player/top/{count}/{perf}"
+LICHESS_STREAMERS_URL = "https://lichess.org/api/streamer/live"
 FIDE_URL = "https://ratings.fide.com/profile/{id}"
 FIDE_TOP_URL = "https://ratings.fide.com/a_top.php?list={kind}"
 FIDE_TOP_ROW_RE = re.compile(
@@ -83,6 +84,54 @@ class PlatformProfile:
         """The highest reliable rapid/blitz/classical/standard rating: what the combined uses."""
         counted = [r for r in self.ratings if r.label in HEADLINE and not r.provisional]
         return max(counted, key=lambda r: r.value, default=None)
+
+
+@dataclass
+class LiveStream:
+    """Someone streaming chess right now, from Chess.com's or Lichess's streamer list."""
+
+    name: str
+    source: str  # "Chess.com" or "Lichess"
+    service: str  # "twitch", "youtube", ...
+    url: str | None  # where to watch
+    stats_link: str  # their page on pawnfetch
+    avatar: str | None = None
+    title: str | None = None  # the stream's title (Lichess shares it)
+    community: bool = False  # Chess.com community streamer rather than an official one
+
+
+def live_from_chesscom(streamer: Streamer) -> LiveStream | None:
+    platform = streamer.live_platform
+    if platform is None:
+        return None
+    return LiveStream(
+        name=streamer.username,
+        source="Chess.com",
+        service=platform.kind,
+        url=platform.stream_url,
+        stats_link=f"/player/{streamer.username.lower()}",
+        avatar=streamer.avatar,
+        community=streamer.is_community,
+    )
+
+
+def parse_lichess_streamers(data: list) -> list[LiveStream]:
+    streams = []
+    for user in data:
+        stream, profile = user.get("stream") or {}, user.get("streamer") or {}
+        service = stream.get("service") or "other"
+        streams.append(
+            LiveStream(
+                name=user["name"],
+                source="Lichess",
+                service=service,
+                url=profile.get(service),  # the profile has a "twitch"/"youtube" link per service
+                stats_link=f"/ratings?li={user['id']}",
+                avatar=profile.get("image"),
+                title=stream.get("status") or None,
+            )
+        )
+    return streams
 
 
 def from_chesscom(profile: PlayerProfile, stats: PlayerStats) -> PlatformProfile:
@@ -200,6 +249,14 @@ class PlatformClient:
             return parse_lichess_top(perf, response.json())
         except (KeyError, TypeError, ValueError) as exc:
             raise PlatformError("Lichess returned an unexpected leaderboard.") from exc
+
+    def lichess_streamers(self) -> list[LiveStream]:
+        response = self._get(LICHESS_STREAMERS_URL, "Lichess")
+        self._check(response, "Lichess")
+        try:
+            return parse_lichess_streamers(response.json())
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise PlatformError("Lichess returned an unexpected streamer list.") from exc
 
     def fide_top(self, kind: str) -> list[Entry]:
         response = self._get(FIDE_TOP_URL.format(kind=kind), "FIDE")

@@ -34,6 +34,7 @@ from web.app.platforms import (
     PlatformProfile,
     combine,
     from_chesscom,
+    live_from_chesscom,
 )
 from web.app.puzzles import (
     DEFAULT_LEVEL,
@@ -434,14 +435,36 @@ def create_app(service: PlayerService | None = None, puzzles: PuzzleBank | None 
 
     @app.get("/streamers", response_class=HTMLResponse, response_model=None)
     def streamers(request: Request) -> Response:
+        live, offline, missing = [], [], []
         try:
             everyone = player_service.get_streamers()
         except ChessComError as exc:
-            return lookup_error(request, exc)
+            chesscom_error, everyone = exc, []
+            missing.append("Chess.com")
         # Official chess.com streamers first, then community streamers; otherwise chess.com's order.
-        live = sorted((s for s in everyone if s.live_platform), key=lambda s: s.is_community)
-        offline = sorted((s for s in everyone if not s.live_platform), key=lambda s: s.username.lower())
-        return templates.TemplateResponse(request, "streamers.html", {"live": live, "offline": offline})
+        for streamer in sorted(everyone, key=lambda s: s.is_community):
+            stream = live_from_chesscom(streamer)
+            if stream:
+                live.append(stream)
+            else:
+                offline.append(streamer)
+        offline.sort(key=lambda s: s.username.lower())
+        try:
+            live += player_service.get_lichess_streamers()
+        except PlatformError:
+            missing.append("Lichess")
+        if len(missing) == 2:
+            return lookup_error(request, chesscom_error)
+        # Someone listed on both sites shows up once: their chess.com entry.
+        seen, unique = set(), []
+        for stream in live:
+            key = (stream.url or stream.stats_link).lower().removeprefix("https://").removeprefix("www.").rstrip("/")
+            if key not in seen:
+                seen.add(key)
+                unique.append(stream)
+        return templates.TemplateResponse(
+            request, "streamers.html", {"live": unique, "offline": offline, "missing": missing}
+        )
 
     def puzzles_unavailable(request: Request) -> Response:
         return render_error(

@@ -1,0 +1,45 @@
+[
+  {
+    "name": "Sissa-Chess",
+    "id": "sissa-chess",
+    "patron": true,
+    "stream": {
+      "service": "youtube",
+      "status": "Match por el título mundial 2026 - partida 12 / lichess.org",
+      "lang": "es"
+    },
+    "streamer": {
+      "name": "Sissa Chess",
+      "headline": "Disfrutando siempre de la magia del ajedrez",
+      "youtube": "https://www.youtube.com/channel/UChYUSBLmIMhRpujm4rsvN9g/live",
+      "image": "https://image.lichess.org/display?path=sissa-chess.jpg"
+    }
+  },
+  {
+    "name": "skeeeered",
+    "id": "skeeeered",
+    "stream": {
+      "service": "twitch",
+      "status": "watching gukesh vs sindarov | lichess.org",
+      "lang": "en"
+    },
+    "streamer": {
+      "name": "skeeeered",
+      "twitch": "https://www.twitch.tv/skeeerop",
+      "image": "https://image.lichess.org/display?path=skeeeered.webp"
+    }
+  },
+  {
+    "name": "AnnaCramling",
+    "id": "annacramling",
+    "stream": {
+      "service": "twitch",
+      "status": "Also live on chess.com",
+      "lang": "en"
+    },
+    "streamer": {
+      "name": "Anna Cramling",
+      "twitch": "https://www.twitch.tv/annacramling/"
+    }
+  }
+]

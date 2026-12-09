@@ -29,6 +29,7 @@ from web.app.platforms import (
     parse_fide,
     parse_fide_top,
     parse_lichess,
+    parse_lichess_streamers,
     parse_lichess_top,
 )
 from web.app.puzzles import PuzzleBank, build, read_rows
@@ -80,6 +81,11 @@ class FakeService:
         if self.error:
             raise self.error
         return [Streamer.from_api(s) for s in fixture("streamers.json")["streamers"]]
+
+    def get_lichess_streamers(self):
+        if "lichess" in self.platform_errors:
+            raise self.platform_errors["lichess"]
+        return parse_lichess_streamers(fixture("lichess_streamers.json"))
 
     def get_openings(self, username: str):
         if self.error:
@@ -358,8 +364,29 @@ def test_streamers_page_drops_unsafe_stream_links():
     assert "sneakylink" in text  # still listed, just without a Watch link
 
 
+def test_streamers_page_merges_lichess_streamers():
+    live = client.get("/streamers").text.partition("All other chess.com streamers")[0]
+    assert live.index("Msb2") < live.index("Sissa-Chess")  # chess.com first, then Lichess
+    assert 'href="https://www.youtube.com/channel/UChYUSBLmIMhRpujm4rsvN9g/live"' in live
+    assert 'href="/ratings?li=sissa-chess"' in live
+    assert "watching gukesh vs sindarov" in live  # Lichess shares the stream title
+    # Anna streams once, listed on both sites: shown once, with her chess.com entry.
+    assert live.count("twitch.tv/annacramling") == 1 and "/ratings?li=annacramling" not in live
+
+
+def test_streamers_page_survives_one_site_failing():
+    service.platform_errors["lichess"] = PlatformError("down")
+    text = client.get("/streamers").text
+    assert "Couldn't reach Lichess" in text and "annacramling" in text
+    service.platform_errors.clear()
+    service.error = ChessComConnectionError("offline")
+    text = client.get("/streamers").text
+    assert "Couldn't reach Chess.com" in text and "Sissa-Chess" in text
+
+
 def test_streamers_page_when_nobody_is_live(monkeypatch):
     monkeypatch.setattr(service, "get_streamers", list)
+    monkeypatch.setattr(service, "get_lichess_streamers", list)
     assert "Nobody is live" in client.get("/streamers").text
 
 
@@ -401,7 +428,7 @@ def test_puzzle_page_sends_the_board_data():
         "moves": ["f2g3", "e6e7", "b2b1", "b3c1", "b1c1", "h6c1"],
         "solver": "w",
     }
-    assert "You play White" in text
+    assert "White to move" in text
     assert 'Rating <span class="tabular-nums">1811</span>' in text
     assert 'href="/puzzles?level=hard" data-next' in text  # "Next" keeps the chosen level
     assert 'href="/puzzles?level=hard" aria-current="true"' in text
@@ -417,7 +444,7 @@ def test_shared_puzzle_link_uses_the_puzzles_own_level():
 
 def test_puzzle_page_for_black():
     text = client.get("/puzzles/001wr").text  # white moves first in the FEN
-    assert "You play Black" in text
+    assert "Black to move" in text
     assert puzzle_data(text)["solver"] == "b"
 
 
@@ -440,6 +467,7 @@ def test_puzzles_without_a_database(monkeypatch, tmp_path):
 )
 def test_streamer_errors_render_error_page(error, status):
     service.error = error
+    service.platform_errors["lichess"] = PlatformError("down")  # error page only when both sites fail
     assert client.get("/streamers").status_code == status
 
 

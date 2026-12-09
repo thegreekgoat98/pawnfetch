@@ -16,7 +16,12 @@ from pawnfetch.chesscom.models import (
 from web.app.cache import TTLCache
 from web.app.leaderboards import Entry
 from web.app.openings import OpeningsSummary, summarize
-from web.app.platforms import PlatformClient, PlatformNotFoundError, PlatformProfile
+from web.app.platforms import (
+    LiveStream,
+    PlatformClient,
+    PlatformNotFoundError,
+    PlatformProfile,
+)
 from web.app.rivals import HeadToHead, Meeting, head_to_head, index_meetings
 
 PLAYER_TTL = 15 * 60
@@ -24,7 +29,7 @@ NOT_FOUND_TTL = 60
 LEADERBOARDS_TTL = 30 * 60
 LICHESS_TTL = 15 * 60
 FIDE_TTL = 24 * 60 * 60  # FIDE publishes ratings monthly
-STREAMERS_TTL = 5 * 60  # chess.com refreshes live status about every 5 minutes
+STREAMERS_TTL = 5 * 60  # chess.com refreshes live status about every 5 minutes; Lichess uses the same
 GAMES_TTL = 30 * 60
 # Openings and head-to-heads use the player's most recent games: newest months
 # first, until this many games or this many months. A very active player can have 600+
@@ -141,6 +146,11 @@ class PlayerService:
     def get_streamers(self) -> list[Streamer]:
         return self._cached("streamers", STREAMERS_TTL, self._client.get_streamers)
 
+    def get_lichess_streamers(self) -> list[LiveStream]:
+        return self._cached(
+            "streamers:lichess", STREAMERS_TTL, self._platforms.lichess_streamers, self._platform_locks["lichess"]
+        )
+
     def get_openings(self, username: str) -> OpeningsSummary:
         return self._insights(username).openings
 
@@ -180,10 +190,10 @@ class PlayerService:
                 break
         return games[-RECENT_GAMES:]
 
-    def _cached(self, key: str, ttl: float, fetch: Callable[[], T]) -> T:
+    def _cached(self, key: str, ttl: float, fetch: Callable[[], T], lock: threading.Lock | None = None) -> T:
         cached = self._cache.get(key)
         if cached is None:
-            with self._upstream:
+            with lock or self._upstream:
                 # Re-check: another request may have filled the cache while we waited.
                 cached = self._cache.get(key)
                 if cached is None:

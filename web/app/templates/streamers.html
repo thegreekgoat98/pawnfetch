@@ -9,7 +9,7 @@
 <div class="mx-auto w-full max-w-6xl px-5 py-10">
   <h1 class="text-4xl font-black tracking-tight sm:text-5xl">Live streamers</h1>
   <p class="mt-2 max-w-2xl text-muted">
-    chess.com streamers broadcasting right now. Updated every few minutes.
+    Chess streamers broadcasting right now on Chess.com and Lichess. Updated every few minutes.
   </p>
 
   <h2 class="mb-4 mt-10 flex items-center gap-3 text-2xl font-black tracking-tight">
@@ -20,10 +20,16 @@
     Live now <span class="rounded-full bg-surface-2 px-2.5 py-0.5 text-base tabular-nums text-muted">{{ live|length }}</span>
   </h2>
 
+  {% if missing %}
+  <p class="mb-4 rounded-xl border-2 border-line bg-surface px-4 py-3 text-sm text-muted">
+    Couldn't reach {{ missing|join(" or ") }} just now, so their streamers are missing. Try again in a minute.
+  </p>
+  {% endif %}
+
   {% if live %}
   <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
     {% for s in live %}
-    {% set p = s.live_platform %}
+    {% set service = platform_names.get(s.service, s.service|capitalize) %}
     <li class="flex flex-col rounded-2xl border-2 border-ink bg-surface p-4 shadow-[5px_5px_0_0_var(--line)]">
       <div class="flex items-center gap-3">
         <div class="relative shrink-0">
@@ -31,27 +37,31 @@
           <span class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded bg-loss px-1.5 text-[10px] font-black uppercase tracking-wider text-white">Live</span>
         </div>
         <div class="min-w-0 flex-1">
-          <a href="/player/{{ s.username|lower|urlencode }}" class="block truncate text-lg font-black hover:text-accent">{{ s.username }}</a>
+          <a href="{{ s.stats_link }}" class="block truncate text-lg font-black hover:text-accent">{{ s.name }}</a>
           <div class="mt-1 flex flex-wrap gap-1.5">
-            <span class="rounded-full px-2 py-0.5 text-xs font-bold {{ platform_colors.get(p.kind, 'bg-surface-2 text-ink') }}">{{ platform_names.get(p.kind, p.kind|capitalize) }}</span>
-            {% if s.is_community %}{{ pill("Community") }}{% endif %}
+            <span class="rounded-full px-2 py-0.5 text-xs font-bold {{ platform_colors.get(s.service, 'bg-surface-2 text-ink') }}">{{ service }}</span>
+            {{ pill(s.source) }}
+            {% if s.community %}{{ pill("Community") }}{% endif %}
           </div>
         </div>
       </div>
-      <div class="mt-4 flex gap-2">
-        {% if p.stream_url and p.stream_url.startswith("https://") %}
-        <a href="{{ p.stream_url }}" rel="noopener" class="flex-1 rounded-xl bg-accent px-3 py-2 text-center text-sm font-bold text-accent-ink transition hover:-translate-y-0.5">
-          Watch on {{ platform_names.get(p.kind, p.kind|capitalize) }} ↗
+      {% if s.title %}
+      <p class="mt-3 line-clamp-2 text-sm text-muted" title="{{ s.title }}">{{ s.title }}</p>
+      {% endif %}
+      <div class="mt-auto flex gap-2 pt-4">
+        {% if s.url and s.url.startswith("https://") %}
+        <a href="{{ s.url }}" rel="noopener" class="flex-1 rounded-xl bg-accent px-3 py-2 text-center text-sm font-bold text-accent-ink transition hover:-translate-y-0.5">
+          Watch on {{ service }} ↗
         </a>
         {% endif %}
-        <a href="/player/{{ s.username|lower|urlencode }}" class="rounded-xl border-2 border-line px-3 py-2 text-center text-sm font-bold hover:border-accent">Stats</a>
+        <a href="{{ s.stats_link }}" class="rounded-xl border-2 border-line px-3 py-2 text-center text-sm font-bold hover:border-accent">Stats</a>
       </div>
     </li>
     {% endfor %}
   </ul>
   {% else %}
   <p class="rounded-2xl border-2 border-line bg-surface p-6 text-muted">
-    Nobody is live on chess.com right now. Check back in a few minutes.
+    Nobody is live right now. Check back in a few minutes.
   </p>
   {% endif %}
 
@@ -71,6 +81,6 @@
   </details>
   {% endif %}
 
-  <p class="mt-6 text-sm text-muted">Streamer list from chess.com. pawnfetch isn't affiliated with Twitch or YouTube.</p>
+  <p class="mt-6 text-sm text-muted">Streamer lists from Chess.com and Lichess. pawnfetch isn't affiliated with Twitch or YouTube.</p>
 </div>
 {% endblock %}
