@@ -44,7 +44,7 @@
     <section aria-label="Puzzle controls" class="flex flex-col gap-4">
       <div class="flex flex-wrap items-center gap-2 text-sm font-bold">
         <span class="inline-flex items-center gap-2 rounded-full border-2 border-line bg-surface px-3 py-1">
-          <span class="size-3 rounded-sm border-2 border-ink {{ 'bg-white' if puzzle.solver == 'w' else 'bg-[#1b1530]' }}"></span>You play {{ side }}
+          <span class="size-3 rounded-sm border-2 border-ink {{ 'bg-white' if puzzle.solver == 'w' else 'bg-[#1b1530]' }}"></span>{{ side }} to move
         </span>
         <span class="rounded-full border-2 border-line bg-surface px-3 py-1">Rating <span class="tabular-nums">{{ puzzle.rating }}</span></span>
       </div>
@@ -81,9 +81,9 @@
       </details>
       {% endif %}
 
-      <p class="text-sm text-muted">
-        Puzzle from the <a href="https://database.lichess.org/#puzzles" rel="noopener" class="font-bold text-ink underline decoration-2 underline-offset-2 hover:text-accent">Lichess open database</a>
-        (CC0){% if puzzle.game_url.startswith("https://lichess.org/") %}, taken from <a href="{{ puzzle.game_url }}" rel="noopener" class="font-bold text-ink underline decoration-2 underline-offset-2 hover:text-accent">this game</a>{% endif %}.
+      <p class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
+        <span>Puzzles from <a href="https://database.lichess.org/#puzzles" rel="noopener" class="hover:text-ink">Lichess</a></span>
+        {% if puzzle.game_url.startswith("https://lichess.org/") %}<a href="{{ puzzle.game_url }}" rel="noopener" data-game hidden class="hover:text-ink">Original game ↗</a>{% endif %}
       </p>
     </section>
   </div>
