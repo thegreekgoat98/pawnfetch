@@ -89,6 +89,11 @@
     </article>
     {% endfor %}
   </div>
+  {% if profiles %}
+  <p class="mt-8 text-sm text-muted">
+    Find this useful? <a href="{{ support_url }}" rel="noopener" class="font-bold text-ink hover:text-accent">☕ Buy me a coffee</a> to keep pawnfetch free.
+  </p>
+  {% endif %}
   {% endif %}
 </div>
 {% endblock %}

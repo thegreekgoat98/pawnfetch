@@ -22,6 +22,7 @@ const statusEl = document.querySelector("[data-status]")
 const controlsEl = document.querySelector("[data-controls]")
 const nextEl = document.querySelector("[data-next]")
 const gameEl = document.querySelector("[data-game]")
+const supportEl = document.querySelector("[data-support]")
 const color = data.solver === "w" ? COLOR.white : COLOR.black
 const side = data.solver === "w" ? "White" : "Black"
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -85,6 +86,7 @@ function finish(text, state) {
     board.disableMoveInput()
     nextEl.dataset.ready = ""
     if (gameEl) gameEl.hidden = false // the game shows the answer, so only after it's known
+    if (state === "good") supportEl.hidden = false // ask only after a win
     say(text, state)
 }
 

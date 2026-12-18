@@ -66,6 +66,7 @@ def asset_version(path: str) -> int:
 
 # Appended to asset URLs so browsers refetch CSS/JS after a rebuild.
 templates.env.globals["asset_version"] = asset_version
+templates.env.globals["support_url"] = "https://buymeacoffee.com/chinmoykhadgaray"
 
 
 def render_error(request: Request, status_code: int, heading: str, message: str) -> Response:
