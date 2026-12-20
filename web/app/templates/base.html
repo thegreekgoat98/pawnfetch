@@ -33,8 +33,9 @@
     ("Puzzles", "/puzzles", "bg-rapid", path.startswith("/puzzle")),
     ("Streamers", "/streamers", "bg-loss", path.startswith("/streamers")),
   ] %}
-  <header>
-    <div class="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4">
+  {# A solid bar; it stays pinned while scrolling from lg up, where the nav fits on one row. #}
+  <header class="z-40 border-b-2 border-ink bg-surface/90 backdrop-blur lg:sticky lg:top-0">
+    <div class="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-3">
       <a href="/" class="flex items-center gap-2.5 text-xl font-black tracking-tight">
         <span class="grid size-9 place-items-center rounded-xl bg-accent text-accent-ink">
           <svg viewBox="0 0 24 24" class="size-6" fill="currentColor" aria-hidden="true"><circle cx="12" cy="7" r="3.6"/><path d="M9.2 11.5h5.6l-.9 3.2c1.6.7 2.9 2.3 3.2 4.3H6.9c.3-2 1.6-3.6 3.2-4.3z"/><rect x="5.5" y="19.5" width="13" height="2.5" rx="1.2"/></svg>
@@ -47,7 +48,7 @@
           {% for label, href, chip, active in nav %}
           <li>
             <a href="{{ href }}"{% if active %} aria-current="page"{% endif %}
-               class="flex items-center gap-2 whitespace-nowrap rounded-full border-2 px-3 py-1.5 text-sm font-bold sm:px-3.5 {{ 'border-ink bg-surface text-ink' if active else 'border-transparent text-muted hover:border-line hover:text-ink' }}">
+               class="flex items-center gap-2 whitespace-nowrap rounded-full border-2 px-3 py-1.5 text-sm font-bold sm:px-3.5 {{ 'border-ink bg-surface text-ink' if active else 'border-transparent text-ink/75 hover:border-line hover:text-ink' }}">
               <span class="size-2.5 rounded-sm {{ chip }}"></span>{{ label }}
             </a>
           </li>
@@ -64,8 +65,8 @@
         </button>
       </div>
     </div>
-    <div class="checker h-3" aria-hidden="true"></div>
   </header>
+  <div class="checker h-3" aria-hidden="true"></div>
 
   <main class="flex-1">
     {% block content %}{% endblock %}
